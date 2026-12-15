@@ -1,0 +1,20 @@
+[package]
+name = "audiotop"
+version = "26.12.15"
+edition = "2021"
+default-run = "audiotop"
+description = "Real-time terminal audio spectrum and waterfall visualizer inspired by sdrtop"
+authors = ["audiotop developers"]
+license = "MIT"
+
+[dependencies]
+cpal = "0.15"
+rustfft = "6.2"
+ratatui = { version = "0.29", features = ["all-widgets"] }
+crossterm = { version = "0.28", features = ["event-stream"] }
+clap = { version = "4.5", features = ["derive"] }
+ringbuf = "0.4"
+anyhow = "1.0"
+num-complex = "0.4"
+serde = { version = "1.0", features = ["derive"] }
+toml = "1"

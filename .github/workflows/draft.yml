@@ -1,0 +1,129 @@
+name: Release builds
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+          - os: macos-15
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install ALSA development headers
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev
+      - name: Install Rust toolchain
+        run: rustup toolchain install stable --profile minimal --target "$TARGET"
+      - name: Run release tests
+        if: github.ref_type == 'tag'
+        run: cargo +stable test --locked --target "$TARGET"
+      - name: Build and verify binary
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            version="$GITHUB_REF_NAME"
+          else
+            version="${GITHUB_SHA:0:12}"
+          fi
+          AUDIOTOP_BUILD_VERSION="$version" cargo +stable build --locked --release --target "$TARGET"
+          file "target/$TARGET/release/audiotop"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            codesign --force --sign - "target/$TARGET/release/audiotop"
+            codesign --verify "target/$TARGET/release/audiotop"
+          fi
+          actual=$("target/$TARGET/release/audiotop" --version)
+          echo "$actual"
+          test "$actual" = "audiotop $version"
+      - name: Package binary
+        run: |
+          mkdir -p dist
+          tar -czf "dist/audiotop-$TARGET.tar.gz" -C "target/$TARGET/release" audiotop
+      - uses: actions/upload-artifact@v7
+        with:
+          name: audiotop-${{ matrix.target }}
+          path: dist/audiotop-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: audiotop-*
+          path: dist
+          merge-multiple: true
+      - name: Validate Homebrew formula before publishing
+        run: bash scripts/homebrew-formula.sh "$GITHUB_REF_NAME" dist | ruby -c
+      - name: Publish tagged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz \
+            --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+
+  homebrew:
+    needs: release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: audiotop-*
+          path: dist
+          merge-multiple: true
+      - name: Publish formula to the tap
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/audiotop-tap-key"
+          known_hosts="$RUNNER_TEMP/audiotop-tap-known-hosts"
+          trap 'rm -f "$key" "$known_hosts"' EXIT
+          printf '%s\n' "$HOMEBREW_TAP_DEPLOY_KEY" > "$key"
+          gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$known_hosts -o StrictHostKeyChecking=yes"
+
+          git clone git@github.com:aroum/homebrew-audiotop.git tap
+          mkdir -p tap/Formula
+          bash scripts/homebrew-formula.sh "$GITHUB_REF_NAME" dist > tap/Formula/audiotop.rb
+          ruby -c tap/Formula/audiotop.rb
+          git -C tap config user.name "github-actions[bot]"
+          git -C tap config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C tap add -- Formula/audiotop.rb
+          git -C tap diff --cached --check
+          if ! git -C tap diff --cached --quiet; then
+            git -C tap commit -m "chore: update audiotop to $GITHUB_REF_NAME"
+            git -C tap push origin HEAD
+          fi
