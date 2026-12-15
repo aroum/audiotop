@@ -11,7 +11,7 @@ brew install aroum/audiotop/audiotop
 
 If Homebrew asks you to trust the formula, run `brew trust --formula aroum/audiotop/audiotop` and retry the install.
 
-Download prebuilt binaries for macOS and Linux from [GitHub Releases](https://github.com/aroum/audiotop/releases).
+Download prebuilt binaries for macOS, Linux, and Windows from [GitHub Releases](https://github.com/aroum/audiotop/releases).
 
 ## Motivation
 

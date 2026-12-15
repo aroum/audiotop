@@ -21,8 +21,9 @@ Download the appropriate archive from [GitHub Releases](https://github.com/aroum
 | macOS Intel | `audiotop-x86_64-apple-darwin.tar.gz` |
 | Linux ARM64 | `audiotop-aarch64-unknown-linux-gnu.tar.gz` |
 | Linux x86-64 | `audiotop-x86_64-unknown-linux-gnu.tar.gz` |
+| Windows x86-64 | `audiotop-x86_64-pc-windows-msvc.zip` |
 
-Linux systems need the ALSA runtime library. Extract the `audiotop` binary and place it somewhere in your `PATH`.
+Linux systems need the ALSA runtime library. Extract `audiotop` (`audiotop.exe` on Windows) and place it somewhere in your `PATH`.
 
 ## Building from Source
 

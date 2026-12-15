@@ -66,9 +66,12 @@ jobs:
           path: dist/audiotop-${{ matrix.target }}.tar.gz
           if-no-files-found: error
 
+  windows:
+    uses: ./.github/workflows/windows.yml
+
   release:
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [build, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -87,7 +90,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz \
+          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.zip \
             --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
 
   homebrew:

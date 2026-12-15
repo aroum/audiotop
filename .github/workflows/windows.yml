@@ -1,0 +1,52 @@
+name: Windows builds
+
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Tag or branch to build
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    env:
+      SOURCE_REF: ${{ inputs.source_ref || github.ref }}
+      TARGET: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE_REF }}
+          persist-credentials: false
+      - name: Install Rust toolchain
+        run: rustup toolchain install stable --profile minimal --target $env:TARGET
+      - name: Test
+        run: cargo +stable test --locked --target $env:TARGET
+      - name: Build and verify binary
+        run: |
+          $version = if ($env:SOURCE_REF -match '(?:^|refs/tags/)(v\d{2}\.\d{2}\.\d{2})$') {
+            $Matches[1]
+          } else {
+            git rev-parse --short=12 HEAD
+          }
+          $env:AUDIOTOP_BUILD_VERSION = $version
+          cargo +stable build --locked --release --target $env:TARGET
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $binary = "target/$env:TARGET/release/audiotop.exe"
+          $actual = & $binary --version
+          if ($LASTEXITCODE -ne 0 -or $actual -ne "audiotop $version") {
+            throw "Expected audiotop $version, got $actual"
+          }
+          New-Item -ItemType Directory -Path dist
+          Compress-Archive -Path $binary -DestinationPath "dist/audiotop-$env:TARGET.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: audiotop-${{ env.TARGET }}
+          path: dist/audiotop-${{ env.TARGET }}.zip
+          if-no-files-found: error
