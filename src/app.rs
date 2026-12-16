@@ -5,6 +5,7 @@ use crate::dsp::waveform::Waveform;
 use crate::dsp::{DspProcessor, MAX_SPECTROGRAM_SECONDS};
 use crate::ui::theme::Theme;
 use crate::ui::views::oscilloscope::TriggerSlope;
+use anyhow::Context;
 use anyhow::Result;
 use ratatui::style::Color;
 use std::time::{Duration, Instant};
@@ -89,7 +90,8 @@ pub struct App {
     pub show_device_modal: bool,
     pub device_modal_error: Option<String>,
     pub available_devices: Vec<AudioDeviceInfo>,
-    pub device_modal_selected: usize,
+    pub device_modal_selected: Option<usize>,
+    pub active_device_row: Option<usize>,
     pub pair_modal_selected: usize,
     pub mode_modal_selected: ChannelMode,
     modal_initial_theme: usize,
@@ -174,7 +176,8 @@ impl App {
             show_device_modal: false,
             device_modal_error: None,
             available_devices,
-            device_modal_selected: 0,
+            device_modal_selected: None,
+            active_device_row: None,
             pair_modal_selected: current_pair,
             mode_modal_selected: current_mode,
             modal_initial_theme: theme_index,
@@ -439,32 +442,30 @@ impl App {
         self.save_config();
     }
 
+    pub(crate) fn requested_input(&self) -> Option<&AudioDeviceInfo> {
+        self.device_modal_selected
+            .filter(|row| Some(*row) != self.active_device_row)
+            .and_then(|row| self.available_devices.get(row))
+    }
+
     fn switch_device(&mut self) -> Result<()> {
-        let dev_info = self
-            .available_devices
-            .get(self.device_modal_selected)
-            .ok_or_else(|| anyhow::anyhow!("No audio input device selected"))?;
         let pair = self.pair_modal_selected;
         let mode = self.mode_modal_selected;
-        if dev_info.name == self.stream_handle.device_name
-            && pair == self.stream_handle.get_selected_pair()
-        {
+        let selected = self.requested_input();
+        if selected.is_none() && pair == self.stream_handle.get_selected_pair() {
             self.set_channel_mode(mode);
             return Ok(());
         }
-
-        let manager = self
-            .device_manager
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("Audio input '{}' is unavailable", dev_info.name))?;
-        let device = manager.get_listed_device(dev_info)?;
-        let stream_handle = create_input_stream(
-            &device,
-            dev_info.name.clone(),
-            self.preferred_sample_rate,
-            pair,
-            mode,
-        )?;
+        let (device, name) = match selected {
+            Some(info) => (info.device.as_ref(), &info.name),
+            None => (
+                self.stream_handle.device.as_ref(),
+                &self.stream_handle.device_name,
+            ),
+        };
+        let device = device.with_context(|| format!("Audio input '{name}' is unavailable"))?;
+        let stream_handle =
+            create_input_stream(device, name.clone(), self.preferred_sample_rate, pair, mode)?;
         self.stream_handle = stream_handle;
         self.reset_analysis();
         Ok(())
@@ -489,15 +490,15 @@ impl App {
 
     pub fn modal_pair_count(&self) -> usize {
         let channels = self
-            .available_devices
-            .get(self.device_modal_selected)
+            .device_modal_selected
+            .and_then(|row| self.available_devices.get(row))
             .map_or(self.stream_handle.total_channels, |device| device.channels);
         usize::from(channels).div_ceil(2).max(1)
     }
 
     pub fn select_modal_device(&mut self, index: usize) {
         if index < self.available_devices.len() {
-            self.device_modal_selected = index;
+            self.device_modal_selected = Some(index);
             self.pair_modal_selected = self.pair_modal_selected.min(self.modal_pair_count() - 1);
             self.device_modal_error = None;
         }
@@ -530,18 +531,17 @@ impl App {
     }
 
     pub fn refresh_devices(&mut self) {
-        if let Some(devices) = self
-            .device_manager
-            .as_ref()
-            .and_then(|manager| manager.list_input_devices().ok())
-        {
-            self.available_devices = devices;
-            self.device_modal_selected = self
-                .available_devices
-                .iter()
-                .position(|dev| dev.name == self.stream_handle.device_name)
-                .unwrap_or(0);
+        if let Some(manager) = &self.device_manager {
+            self.available_devices = manager.list_input_devices().unwrap_or_default();
         }
+        let mut matches = self
+            .available_devices
+            .iter()
+            .enumerate()
+            .filter(|(_, dev)| dev.name == self.stream_handle.device_name);
+        let first = matches.next().map(|(row, _)| row);
+        self.active_device_row = first.filter(|_| matches.next().is_none());
+        self.device_modal_selected = self.active_device_row;
     }
 
     pub fn open_device_modal(&mut self) {

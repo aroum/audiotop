@@ -21,7 +21,7 @@ use std::io;
 use std::time::{Duration, Instant};
 
 use crate::app::App;
-use crate::audio::devices::AudioDeviceManager;
+use crate::audio::devices::{suppress_alsa_diagnostics, AudioDeviceManager};
 use crate::audio::stream::create_input_stream;
 use crate::config::AppConfig;
 
@@ -54,6 +54,7 @@ struct Cli {
 
 fn main() -> Result<()> {
     let args = Cli::parse();
+    suppress_alsa_diagnostics();
     let device_manager = AudioDeviceManager::new().context("Failed to initialize audio host")?;
 
     if args.list_devices {
