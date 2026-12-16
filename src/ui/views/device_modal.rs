@@ -212,7 +212,9 @@ fn panel(area: Rect, title: &str, error: bool) -> Rect {
 }
 
 fn device_offset(app: &App, list: Rect) -> usize {
-    (app.device_modal_selected + 1).saturating_sub(usize::from(list.height))
+    app.device_modal_selected
+        .map_or(0, |row| row + 1)
+        .saturating_sub(usize::from(list.height))
 }
 
 pub fn scroll_devices(app: &mut App, area: Rect, column: u16, row: u16, up: bool) {
@@ -220,9 +222,9 @@ pub fn scroll_devices(app: &mut App, area: Rect, column: u16, row: u16, up: bool
     if contains(chunks[0], column, row) {
         let current = app.device_modal_selected;
         app.select_modal_device(if up {
-            current.saturating_sub(1)
+            current.unwrap_or(0).saturating_sub(1)
         } else {
-            current + 1
+            current.map_or(0, |row| row + 1)
         });
     }
 }
@@ -284,8 +286,8 @@ pub fn render(f: &mut Frame, app: &App, area: Rect) {
         .enumerate()
         .skip(device_offset(app, panel(chunks[0], "devices", false)))
         .map(|(i, dev)| {
-            let is_selected = i == app.device_modal_selected;
-            let is_current = dev.name == app.stream_handle.device_name;
+            let is_selected = Some(i) == app.device_modal_selected;
+            let is_current = Some(i) == app.active_device_row;
 
             let prefix = if is_selected { " ▶ " } else { "   " };
             let mark = if is_current {

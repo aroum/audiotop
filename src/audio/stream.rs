@@ -36,6 +36,7 @@ impl ChannelMode {
 pub type StereoFrame = [f32; 2];
 
 pub struct AudioStreamHandle {
+    pub device: Option<Device>,
     _stream: Option<Stream>,
     consumer: ringbuf::HeapCons<StereoFrame>,
     pub sample_rate: u32,
@@ -50,6 +51,7 @@ impl AudioStreamHandle {
     pub(crate) fn for_test() -> Self {
         let (_, consumer) = HeapRb::<StereoFrame>::new(16).split();
         Self {
+            device: None,
             _stream: None,
             consumer,
             sample_rate: 48000,
@@ -153,6 +155,7 @@ pub fn create_input_stream(
     stream.play().context("Failed to play input stream")?;
 
     Ok(AudioStreamHandle {
+        device: Some(device.clone()),
         _stream: Some(stream),
         consumer,
         sample_rate,

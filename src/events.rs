@@ -35,10 +35,14 @@ fn handle_event(app: &mut App, event: Event, area: Rect) {
                             app.cancel_device_modal();
                         }
                         KeyCode::Up | KeyCode::Char('k') => {
-                            app.select_modal_device(app.device_modal_selected.saturating_sub(1));
+                            app.select_modal_device(
+                                app.device_modal_selected.unwrap_or(0).saturating_sub(1),
+                            );
                         }
                         KeyCode::Down | KeyCode::Char('j') => {
-                            app.select_modal_device(app.device_modal_selected + 1);
+                            app.select_modal_device(
+                                app.device_modal_selected.map_or(0, |row| row + 1),
+                            );
                         }
                         KeyCode::Left | KeyCode::Char('h') => {
                             if app.pair_modal_selected > 0 {
@@ -313,6 +317,7 @@ mod tests {
             .into_iter()
             .enumerate()
             .map(|(id, (name, is_default))| AudioDeviceInfo {
+                device: None,
                 id,
                 name: name.to_string(),
                 channels: 4,
@@ -371,11 +376,11 @@ mod tests {
         key(&mut app, WIDE, KeyCode::Char('s'), KeyModifiers::NONE);
         assert!(app.show_device_modal);
         click_label(&mut app, WIDE, "Disconnected input");
-        assert_eq!(app.device_modal_selected, 1);
+        assert_eq!(app.device_modal_selected, Some(1));
         click_label(&mut app, WIDE, "[2] In 3-4");
         assert_eq!(app.pair_modal_selected, 1);
         click_label(&mut app, WIDE, "[ACTIVE]");
-        assert_eq!(app.device_modal_selected, 0);
+        assert_eq!(app.device_modal_selected, Some(0));
         click_label(&mut app, WIDE, "[1] In 1-2");
         click_label(&mut app, WIDE, " Left ");
         click_label(&mut app, WIDE, "Viridis");
@@ -399,6 +404,46 @@ mod tests {
         assert!(!app.show_device_modal);
         assert_eq!(app.theme().name(), "Viridis");
         assert!(app.transparent);
+    }
+
+    #[test]
+    fn second_identically_named_input_selects_its_own_row() {
+        let mut app = app();
+        app.available_devices[1].name = app.stream_handle.device_name.clone();
+        app.open_device_modal();
+        assert_eq!(app.device_modal_selected, None);
+        app.select_modal_device(1);
+        assert!(std::ptr::eq(
+            app.requested_input().unwrap(),
+            &app.available_devices[1]
+        ));
+    }
+
+    #[test]
+    fn enter_keeps_active_stream_when_device_is_missing() {
+        let mut app = app();
+        app.available_devices.remove(0);
+        app.open_device_modal();
+        assert_eq!(app.device_modal_selected, None);
+        key(&mut app, WIDE, KeyCode::Enter, KeyModifiers::NONE);
+        assert!(!app.show_device_modal);
+        assert_eq!(app.stream_handle.device_name, "Test input");
+    }
+
+    #[test]
+    fn disconnect_after_selection_keeps_stream_on_enter() {
+        let mut app = app();
+        app.open_device_modal();
+        app.select_modal_device(1);
+        // The selected row is still visible, but its input cannot be opened.
+        app.available_devices[1].device = None;
+        key(&mut app, WIDE, KeyCode::Enter, KeyModifiers::NONE);
+        assert!(app.show_device_modal);
+        assert!(app
+            .device_modal_error
+            .unwrap()
+            .contains("Disconnected input"));
+        assert_eq!(app.stream_handle.device_name, "Test input");
     }
 
     #[test]

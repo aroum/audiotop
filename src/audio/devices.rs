@@ -2,8 +2,9 @@ use anyhow::{Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait};
 use cpal::{Device, Host};
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct AudioDeviceInfo {
+    pub device: Option<Device>,
     pub id: usize,
     pub name: String,
     pub channels: u16,
@@ -43,6 +44,7 @@ pub fn suppress_alsa_diagnostics() {
 #[cfg(not(target_os = "linux"))]
 pub fn suppress_alsa_diagnostics() {}
 
+#[cfg(target_os = "linux")]
 fn is_virtual_alsa_pcm(name: &str) -> bool {
     matches!(
         name,
@@ -68,6 +70,7 @@ impl AudioDeviceManager {
             .enumerate()
         {
             let name = dev.name().unwrap_or_else(|_| format!("Device #{}", i));
+            #[cfg(target_os = "linux")]
             if is_virtual_alsa_pcm(&name) {
                 continue;
             }
@@ -99,6 +102,7 @@ impl AudioDeviceManager {
                 .map(|c| c.channels())
                 .unwrap_or(2);
             list.push(AudioDeviceInfo {
+                device: Some(dev),
                 id: i,
                 name,
                 channels,
@@ -107,14 +111,6 @@ impl AudioDeviceManager {
         }
 
         Ok(list)
-    }
-
-    pub fn get_listed_device(&self, info: &AudioDeviceInfo) -> Result<Device> {
-        self.visible_input_devices()?
-            .into_iter()
-            .find(|(_, name)| name == &info.name)
-            .map(|(device, _)| device)
-            .with_context(|| format!("Input device '{}' is unavailable", info.name))
     }
 
     pub fn get_device(&self, name_or_idx: Option<&str>) -> Result<(Device, String)> {
@@ -162,7 +158,7 @@ impl AudioDeviceManager {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 
